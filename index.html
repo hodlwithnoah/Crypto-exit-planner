@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Crypto Exit Planner</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root,[data-theme=dark]{--bg:#020617;--card:#0f172a;--border:#1e293b;--input:#020617;--text:#e2e8f0;--muted:#94a3b8;--primary:#0ea5e9}
+[data-theme=light]{--bg:#f8fafc;--card:#fff;--border:#e2e8f0;--input:#f1f5f9;--text:#0f172a;--muted:#64748b;--primary:#0284c7}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text)}
+.font-display{font-family:'Space Grotesk',sans-serif}
+.card{background:var(--card);border:1px solid var(--border);border-radius:1.25rem}
+.input{background:var(--input);border:1px solid var(--border);border-radius:.75rem;padding:.7rem 1rem;width:100%;color:var(--text)}
+.input:focus{outline:none;border-color:var(--primary)}
+.btn-primary{background:var(--primary);color:#fff;font-weight:600;border-radius:1rem;padding:.85rem 1.4rem}
+.btn-primary:hover{filter:brightness(1.1)}.btn-primary:active{transform:scale(.97)}
+.btn-secondary{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:.75rem;padding:.55rem 1rem}
+.btn-secondary:hover{border-color:var(--primary)}.btn-danger{color:#f87171}
+.btn-ghost{color:var(--muted);background:transparent;border:none;padding:.4rem .6rem}.btn-ghost:hover{color:var(--text)}
+.step-pill{padding:.4rem .9rem;border-radius:9999px;font-size:.8rem;font-weight:600;border:1px solid var(--border);color:var(--muted);background:transparent}
+.step-pill.active{background:var(--primary);color:#fff;border-color:var(--primary)}.step-pill.done{color:#4ade80;border-color:#4ade80}
+.section{display:none}.section.active{display:block}
+.toast{position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%) translateY(100px);background:#0ea5e9;color:#fff;padding:.75rem 1.5rem;border-radius:9999px;font-weight:500;z-index:50;opacity:0;transition:all .3s;pointer-events:none}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+.support-link{color:var(--primary);text-decoration:underline;text-underline-offset:2px}
+.pulse-once{animation:pulseOnce .4s ease}@keyframes pulseOnce{0%{transform:scale(1)}50%{transform:scale(.95)}100%{transform:scale(1)}}
+</style>
+</head>
+<body class="min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-6 sm:py-8">
+  <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
+    <div class="flex items-start gap-3">
+      <div class="w-12 h-12 bg-sky-500 rounded-2xl flex items-center justify-center shadow-lg shadow-sky-500/30 flex-shrink-0"><i class="fa-solid fa-rocket text-white text-2xl"></i></div>
+      <div>
+        <h1 class="font-display text-2xl sm:text-3xl font-bold tracking-tight">Crypto Exit Planner</h1>
+        <p class="text-sm mt-1" style="color:var(--muted)">Free for everyone. If you find it useful, support my continued efforts at <a href="https://buymeacoffee.com/hodlwithnoah" target="_blank" rel="noopener" class="support-link">buymeacoffee.com/hodlwithnoah</a></p>
+      </div>
+    </div>
+    <div class="flex gap-2 flex-shrink-0">
+      <button onclick="toggleTheme()" class="btn-secondary text-sm"><i class="fa-solid fa-moon" id="themeIcon"></i></button>
+      <button onclick="resetAll()" class="btn-secondary text-sm"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2 mb-4">
+    <button class="step-pill active" id="pill-assets" onclick="goStep('assets')">1 · Your Coins</button>
+    <i class="fa-solid fa-chevron-right text-xs" style="color:var(--muted)"></i>
+    <button class="step-pill" id="pill-dca" onclick="goStep('dca')">2 · DCA</button>
+    <i class="fa-solid fa-chevron-right text-xs" style="color:var(--muted)"></i>
+    <button class="step-pill" id="pill-plan" onclick="goStep('plan')">3 · Exit Plan</button>
+    <div class="flex-1"></div>
+    <button class="btn-ghost text-sm" onclick="goStep('rebalance')"><i class="fa-solid fa-scale-balanced mr-1"></i>Rebalance</button>
+    <button class="btn-ghost text-sm" onclick="goStep('taxloss')"><i class="fa-solid fa-receipt mr-1"></i>Tax Loss</button>
+  </div>
+
+  <!-- Portfolio P&L dashboard -->
+  <div id="pnlDashboard" class="card p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm sticky top-0 z-10" style="backdrop-filter:blur(8px);background:color-mix(in srgb, var(--card) 92%, transparent);">
+    <div><div class="text-xs" style="color:var(--muted)">Value</div><div id="dashValue" class="font-bold font-display text-lg">$0</div></div>
+    <div><div class="text-xs" style="color:var(--muted)">Cost basis</div><div id="dashCost" class="font-bold font-display text-lg">$0</div></div>
+    <div><div class="text-xs" style="color:var(--muted)">Unrealized P&amp;L</div><div id="dashPnl" class="font-bold font-display text-lg">$0</div></div>
+    <div><div class="text-xs" style="color:var(--muted)">Cash goal</div><div id="dashGoal" class="font-bold font-display text-lg">—</div></div>
+  </div>
+
+  <!-- STEP 1 COINS -->
+  <div id="step-assets" class="section active">
+    <div class="mb-4"><h2 class="font-semibold text-xl">Add your coins</h2>
+    <p class="text-sm" style="color:var(--muted)">Type a coin name to pull live data. Add as many as you want — nothing gets replaced.</p></div>
+    <div class="flex justify-end gap-2 mb-4">
+      <button onclick="refreshAllPrices()" class="btn-secondary text-sm flex items-center gap-2" title="Refresh all live prices"><i class="fa-solid fa-arrows-rotate"></i> Refresh prices</button>
+      <button id="addAssetBtn" onclick="addAssetWithFeedback()" class="btn-secondary text-sm flex items-center gap-2"><i class="fa-solid fa-plus"></i> Add Coin</button>
+    </div>
+    <div id="assetsContainer" class="space-y-5 mb-8"></div>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button onclick="savePortfolio()" class="btn-secondary flex items-center gap-2"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+      <button onclick="goStep('dca')" class="btn-primary flex items-center gap-2">Next: Set DCA <i class="fa-solid fa-arrow-right"></i></button>
+    </div>
+  </div>
+
+  <!-- STEP 2 DCA -->
+  <div id="step-dca" class="section">
+    <div class="mb-4"><h2 class="font-semibold text-xl">Scheduled contributions (DCA)</h2>
+    <p class="text-sm" style="color:var(--muted)">Optional. Set how much you invest regularly and split it across coins.</p></div>
+    <div class="card p-6 mb-6">
+      <label class="flex items-center gap-3 cursor-pointer mb-5"><input type="checkbox" id="enableDCA" onchange="toggleDCA()" class="w-5 h-5 accent-sky-500"/><span class="font-medium">I make regular contributions</span></label>
+      <div id="dcaSettings" class="hidden space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div><label class="text-xs mb-1 block" style="color:var(--muted)">Total amount each time</label><div class="relative"><span class="absolute left-3 top-2.5" style="color:var(--muted)">$</span><input type="number" id="dcaAmount" value="50" min="0" class="input pl-7" onchange="renderDcaSplit()"/></div></div>
+          <div><label class="text-xs mb-1 block" style="color:var(--muted)">How often?</label><select id="dcaFrequency" class="input"><option value="weekly">Every week</option><option value="monthly" selected>Every month</option></select></div>
+          <div><label class="text-xs mb-1 block" style="color:var(--muted)">Look ahead</label><select id="dcaMonths" class="input"><option value="6">6 months</option><option value="12" selected>12 months</option><option value="24">24 months</option></select></div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-2"><label class="text-sm font-medium">Split across coins</label><button type="button" onclick="equalSplitDCA()" class="text-xs text-sky-400">Split equally</button></div>
+          <p class="text-xs mb-3" style="color:var(--muted)">Percentages should add up to ~100%. Set 0% for coins you don't DCA into.</p>
+          <div id="dcaSplitList" class="space-y-2"></div>
+          <div id="dcaSplitTotal" class="text-xs mt-2" style="color:var(--muted)"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card p-6 mb-6">
+      <h3 class="font-semibold mb-1">Cash goal <span class="text-xs font-normal" style="color:var(--muted)">(optional)</span></h3>
+      <p class="text-sm mb-4" style="color:var(--muted)">How much total cash do you want this exit plan to secure from sells?</p>
+      <div class="relative max-w-xs">
+        <span class="absolute left-3 top-2.5" style="color:var(--muted)">$</span>
+        <input type="number" id="cashGoal" value="" min="0" step="100" placeholder="e.g. 10000" class="input pl-7" onchange="updateDashboard()" oninput="updateDashboard()" />
+      </div>
+      <p class="text-xs mt-2" style="color:var(--muted)">Leave blank to use your risk style only. If set, the plan will try to size sells toward this number.</p>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <button onclick="goStep('assets')" class="btn-secondary flex items-center gap-2"><i class="fa-solid fa-arrow-left"></i> Back</button>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="savePortfolio()" class="btn-secondary flex items-center gap-2"><i class="fa-solid fa-floppy-disk"></i> Save portfolio</button>
+        <button onclick="goStep('plan');generatePlan();" class="btn-primary flex items-center gap-2">Next: Exit Plan <i class="fa-solid fa-arrow-right"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 3 PLAN -->
+  <div id="step-plan" class="section">
+    <div class="mb-4"><h2 class="font-semibold text-xl">Your exit plan</h2><p class="text-sm" style="color:var(--muted)">Based on your coins, risk style, and DCA.</p></div>
+    <div class="flex flex-wrap gap-3 mb-6">
+      <button onclick="generatePlan()" class="btn-primary flex items-center gap-2"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate / Refresh Plan</button>
+      <button onclick="downloadPlan()" id="downloadBtn" class="btn-secondary flex items-center gap-2 hidden"><i class="fa-solid fa-download"></i> Download PDF</button>
+      <button onclick="copyPlan()" id="copyBtn" class="btn-secondary flex items-center gap-2 hidden"><i class="fa-solid fa-copy"></i> Copy</button>
+    </div>
+    <div id="resultsSection" class="hidden space-y-8">
+      <div><h3 class="font-display text-xl font-bold mb-4">Portfolio Summary</h3><div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="portfolioSummary"></div></div>
+      <div><h3 class="font-display text-xl font-bold mb-4">Plans by Coin</h3><div id="assetPlans" class="space-y-6"></div></div>
+    </div>
+    <div id="planEmpty" class="card p-8 text-center" style="color:var(--muted)"><i class="fa-solid fa-flag-checkered text-3xl mb-3 opacity-40"></i><p>Add coins first, then generate your plan.</p></div>
+    <div class="mt-6"><button onclick="goStep('dca')" class="btn-secondary flex items-center gap-2"><i class="fa-solid fa-arrow-left"></i> Back to DCA</button></div>
+  </div>
+
+  <!-- REBALANCE -->
+  <div id="step-rebalance" class="section">
+    <div class="card p-6">
+      <h2 class="font-semibold text-lg mb-1"><i class="fa-solid fa-scale-balanced text-sky-400 mr-2"></i>Portfolio Rebalancing</h2>
+      <p class="text-sm mb-5" style="color:var(--muted)">Set target % per coin. See what to buy or sell.</p>
+      <div id="rebalanceList" class="space-y-4 mb-6"></div>
+      <button onclick="calculateRebalance()" class="btn-primary flex items-center gap-2"><i class="fa-solid fa-calculator"></i> Calculate</button>
+      <div id="rebalanceResults" class="hidden mt-6 space-y-3"></div>
+    </div>
+    <div class="mt-4"><button onclick="goStep('assets')" class="btn-secondary text-sm"><i class="fa-solid fa-arrow-left mr-1"></i> Back</button></div>
+  </div>
+
+  <!-- TAX LOSS -->
+  <div id="step-taxloss" class="section">
+    <div class="card p-6 mb-6">
+      <h2 class="font-semibold text-lg mb-1"><i class="fa-solid fa-receipt text-sky-400 mr-2"></i>Tax Loss Harvesting</h2>
+      <p class="text-sm mb-5" style="color:var(--muted)">Educational only — not tax advice. Rules vary by country.</p>
+      <button onclick="scanTaxLoss()" class="btn-primary flex items-center gap-2 mb-4"><i class="fa-solid fa-magnifying-glass-chart"></i> Scan for Losses</button>
+      <div id="taxLossResults" class="space-y-3"></div>
+    </div>
+    <button onclick="goStep('assets')" class="btn-secondary text-sm"><i class="fa-solid fa-arrow-left mr-1"></i> Back</button>
+  </div>
+
+  <p class="text-center text-xs mt-12 max-w-lg mx-auto" style="color:var(--muted)">Educational tool only. Not financial or tax advice.</p>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+let assets=[];
+const riskProfiles={
+  conservative:{name:"Conservative",tiers:[{percent:25,multiplier:1.5},{percent:25,multiplier:2},{percent:25,multiplier:3}],hold:25},
+  balanced:{name:"Balanced",tiers:[{percent:15,multiplier:1.5},{percent:20,multiplier:2.5},{percent:25,multiplier:4}],hold:40},
+  aggressive:{name:"Aggressive",tiers:[{percent:10,multiplier:2},{percent:15,multiplier:3.5},{percent:20,multiplier:6}],hold:55}
+};
+function toggleTheme(){const h=document.documentElement,n=(h.getAttribute("data-theme")||"dark")==="dark"?"light":"dark";h.setAttribute("data-theme",n);localStorage.setItem("exitPlannerTheme",n);document.getElementById("themeIcon").className=n==="dark"?"fa-solid fa-moon":"fa-solid fa-sun"}
+function initTheme(){const s=localStorage.getItem("exitPlannerTheme")||"dark";document.documentElement.setAttribute("data-theme",s);document.getElementById("themeIcon").className=s==="dark"?"fa-solid fa-moon":"fa-solid fa-sun"}
+function savePortfolio(){
+  try{
+    const payload={
+      assets: assets.map(a=>({
+        id:a.id,name:a.name,buyPrice:a.buyPrice,numCoins:a.numCoins,currentPrice:a.currentPrice,
+        risk:a.risk,customTiers:a.customTiers,customHold:a.customHold,includeTax:a.includeTax,
+        taxRate:a.taxRate,targetAlloc:a.targetAlloc,dcaPct:a.dcaPct,geckoId:a.geckoId
+        // skip live — refresh on load
+      })),
+      dca:{
+        enabled: document.getElementById("enableDCA").checked,
+        amount: document.getElementById("dcaAmount").value,
+        frequency: document.getElementById("dcaFrequency").value,
+        months: document.getElementById("dcaMonths").value
+      },
+      cashGoal: document.getElementById("cashGoal")?.value || ""
+    };
+    localStorage.setItem("exitPlannerPortfolio", JSON.stringify(payload));
+    showToast("Portfolio saved on this device");
+  }catch(e){ showToast("Could not save"); console.error(e); }
+}
+function loadPortfolio(){
+  try{
+    const raw=localStorage.getItem("exitPlannerPortfolio");
+    if(!raw) return false;
+    const data=JSON.parse(raw);
+    if(!data.assets || !data.assets.length) return false;
+    assets = data.assets.map(a=>({...a, live:null, id: a.id || (Date.now()+Math.random())}));
+    if(data.dca){
+      document.getElementById("enableDCA").checked = !!data.dca.enabled;
+      document.getElementById("dcaAmount").value = data.dca.amount || 50;
+      document.getElementById("dcaFrequency").value = data.dca.frequency || "monthly";
+      document.getElementById("dcaMonths").value = data.dca.months || 12;
+      document.getElementById("dcaSettings").classList.toggle("hidden", !data.dca.enabled);
+    }
+    if(document.getElementById("cashGoal") && data.cashGoal!=null){
+      document.getElementById("cashGoal").value = data.cashGoal;
+    }
+    renderAssets(); updateDashboard();
+    // refresh live prices in background
+    assets.forEach(a=>{ if(a.geckoId) setTimeout(()=>refreshPrice(a.id), 400); });
+    showToast("Loaded saved portfolio");
+    return true;
+  }catch(e){ console.error(e); return false; }
+}
+function goStep(name){document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));document.getElementById("step-"+name).classList.add("active");
+["assets","dca","plan"].forEach(k=>{const p=document.getElementById("pill-"+k);if(!p)return;p.classList.remove("active","done");if(k===name)p.classList.add("active");});
+if(name==="dca")renderDcaSplit();if(name==="rebalance")renderRebalanceInputs();if(name==="taxloss")document.getElementById("taxLossResults").innerHTML="";window.scrollTo({top:0,behavior:"smooth"})}
+function showToast(m){const t=document.getElementById("toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200)}
+function addAssetWithFeedback(){const b=document.getElementById("addAssetBtn");if(b){b.classList.add("pulse-once");setTimeout(()=>b.classList.remove("pulse-once"),400)}addAsset();showToast("New coin added ✓")}
+function addAsset(data=null){const id=Date.now()+Math.random();assets.push(data||{id,name:"",buyPrice:0,numCoins:0,currentPrice:0,risk:"balanced",customTiers:null,includeTax:true,taxRate:15,targetAlloc:0,dcaPct:0,geckoId:null,live:null});renderAssets();updateDashboard();setTimeout(()=>{const is=document.querySelectorAll("#assetsContainer input[type=text]");if(is.length)is[is.length-1].focus()},50)}
+function removeAsset(id){assets=assets.filter(a=>a.id!==id);renderAssets();updateDashboard();showToast("Coin removed")}
+function updateAsset(id,field,value){const a=assets.find(x=>x.id===id);if(!a)return;if(["buyPrice","numCoins","currentPrice","taxRate","targetAlloc","dcaPct"].includes(field))a[field]=parseFloat(value)||0;else if(field==="includeTax")a[field]=value;else a[field]=value;if(field==="risk")a.customTiers=null;if(field==="dcaPct"){updateDcaSplitTotal();return}renderAssets();updateDashboard()}
+function updateTier(id,i,field,value){const a=assets.find(x=>x.id===id);if(!a)return;if(!a.customTiers){const p=riskProfiles[a.risk];a.customTiers=p.tiers.map(t=>({...t}));a.customHold=p.hold}if(field==="hold")a.customHold=parseFloat(value)||0;else a.customTiers[i][field]=parseFloat(value)||0;renderAssets()}
+function getTiers(a){if(a.customTiers)return{tiers:a.customTiers,hold:a.customHold??0};const p=riskProfiles[a.risk];return{tiers:p.tiers,hold:p.hold}}
+let searchTimeouts={};
+function onCoinNameInput(id,v){clearTimeout(searchTimeouts[id]);const b=document.getElementById("searchResults-"+id);if(!v||v.length<2){if(b)b.classList.add("hidden");return}searchTimeouts[id]=setTimeout(()=>searchCoin(id,v),350)}
+async function searchCoin(id,q){const box=document.getElementById("searchResults-"+id);if(!box)return;box.innerHTML='<div class="p-3 text-sm" style="color:var(--muted)">Searching...</div>';box.classList.remove("hidden");try{const r=await fetch("https://api.coingecko.com/api/v3/search?query="+encodeURIComponent(q));const d=await r.json();const coins=(d.coins||[]).slice(0,6);if(!coins.length){box.innerHTML='<div class="p-3 text-sm" style="color:var(--muted)">No results</div>';return}box.innerHTML=coins.map(c=>`<button type="button" onclick="selectCoin(${id},'${c.id}','${c.name.replace(/'/g,"\\'")}','${(c.symbol||"").toUpperCase()}')" class="w-full text-left px-3 py-2.5 text-sm hover:bg-sky-500/10 flex items-center gap-2 border-b last:border-0" style="border-color:var(--border)"><span class="font-medium">${c.name}</span><span class="text-xs" style="color:var(--muted)">${(c.symbol||"").toUpperCase()}</span></button>`).join("")}catch(e){box.innerHTML='<div class="p-3 text-sm text-red-400">Search failed</div>'}}
+async function selectCoin(id,gid,name,sym){const a=assets.find(x=>x.id===id);if(!a)return;a.name=name+(sym?" ("+sym+")":"");a.geckoId=gid;const b=document.getElementById("searchResults-"+id);if(b)b.classList.add("hidden");renderAssets();showToast("Loading live data...");await refreshPrice(id)}
+async function refreshPrice(id){const a=assets.find(x=>x.id===id);if(!a)return;let gid=a.geckoId;if(!gid&&a.name){try{const r=await fetch("https://api.coingecko.com/api/v3/search?query="+encodeURIComponent(a.name));const d=await r.json();if(d.coins&&d.coins[0]){gid=d.coins[0].id;a.geckoId=gid;a.name=d.coins[0].name+(d.coins[0].symbol?" ("+d.coins[0].symbol.toUpperCase()+")":"")}}catch(e){}}if(!gid){showToast("Type a real coin name first");return}try{const r=await fetch("https://api.coingecko.com/api/v3/coins/"+gid+"?localization=false&tickers=false&community_data=false&developer_data=false");const d=await r.json();const md=d.market_data||{};const price=md.current_price?.usd;if(price!=null){a.currentPrice=price;a.live={price,change24h:md.price_change_percentage_24h,change7d:md.price_change_percentage_7d,marketCap:md.market_cap?.usd,volume24h:md.total_volume?.usd,ath:md.ath?.usd,athChange:md.ath_change_percentage?.usd,high24h:md.high_24h?.usd,low24h:md.low_24h?.usd,updated:new Date().toLocaleTimeString()};renderAssets();updateDashboard();showToast("Live data loaded")}else showToast("Price not found")}catch(e){try{const r2=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+gid+"&vs_currencies=usd&include_24hr_change=true");const d2=await r2.json();const price=d2[gid]?.usd;if(price!=null){a.currentPrice=price;a.live={price,change24h:d2[gid]?.usd_24h_change,updated:new Date().toLocaleTimeString()};renderAssets();updateDashboard();showToast("Price updated: $"+price)}else showToast("Could not fetch")}catch(e2){showToast("Could not fetch")}}}
+function fmtMoney(n){if(n==null)return"—";if(n>=1e12)return"$"+(n/1e12).toFixed(2)+"T";if(n>=1e9)return"$"+(n/1e9).toFixed(2)+"B";if(n>=1e6)return"$"+(n/1e6).toFixed(2)+"M";if(n>=1e3)return"$"+(n/1e3).toFixed(1)+"K";return"$"+n.toLocaleString(undefined,{maximumFractionDigits:4})}
+function fmtPct(n){if(n==null)return"—";return(n>=0?"+":"")+n.toFixed(2)+"%"}
+function updateDashboard(){
+  const value = assets.reduce((s,a)=>s + (a.numCoins||0)*(a.currentPrice||0), 0);
+  const cost = assets.reduce((s,a)=>s + (a.numCoins||0)*(a.buyPrice||0), 0);
+  const pnl = value - cost;
+  const goal = parseFloat(document.getElementById("cashGoal")?.value) || 0;
+  const elV = document.getElementById("dashValue");
+  const elC = document.getElementById("dashCost");
+  const elP = document.getElementById("dashPnl");
+  const elG = document.getElementById("dashGoal");
+  if(!elV) return;
+  elV.textContent = "$" + value.toLocaleString(undefined,{maximumFractionDigits:0});
+  elC.textContent = "$" + cost.toLocaleString(undefined,{maximumFractionDigits:0});
+  elP.textContent = (pnl>=0?"+":"") + "$" + pnl.toLocaleString(undefined,{maximumFractionDigits:0});
+  elP.style.color = pnl>=0 ? "#4ade80" : "#f87171";
+  if(goal > 0){
+    elG.textContent = "$" + goal.toLocaleString(undefined,{maximumFractionDigits:0});
+  } else {
+    elG.textContent = "—";
+  }
+}
+async function refreshAllPrices(){
+  const withId = assets.filter(a => a.geckoId || (a.name && a.name.length > 1));
+  if(!withId.length){ showToast("Add coins with names first"); return; }
+  showToast("Refreshing " + withId.length + " price(s)...");
+  for (const a of withId) {
+    await refreshPrice(a.id);
+  }
+  updateDashboard();
+  showToast("All prices updated");
+}
+function renderAssets(){const c=document.getElementById("assetsContainer");if(!assets.length){c.innerHTML=`<div class="card p-8 text-center" style="color:var(--muted)"><i class="fa-solid fa-coins text-3xl mb-3 opacity-40"></i><p class="mb-4">No coins yet.</p><button onclick="addAssetWithFeedback()" class="btn-primary">+ Add Coin</button></div>`;return}
+c.innerHTML=assets.map(a=>{const{tiers,hold}=getTiers(a);const cv=a.numCoins*a.currentPrice,cb=a.numCoins*a.buyPrice,pnl=cv-cb,pp=cb>0?(pnl/cb)*100:0;return`<div class="card p-5 sm:p-6">
+<div class="flex items-start justify-between mb-4 gap-2"><div class="relative flex-1">
+<input type="text" value="${a.name}" placeholder="Type coin name (e.g. Solana)..." oninput="onCoinNameInput(${a.id},this.value)" onchange="updateAsset(${a.id},'name',this.value)" class="bg-transparent text-lg font-semibold focus:outline-none border-b border-transparent focus:border-sky-500 pb-0.5 w-full"/>
+<div id="searchResults-${a.id}" class="absolute z-20 left-0 right-0 mt-1 rounded-xl overflow-hidden hidden" style="background:var(--card);border:1px solid var(--border);max-height:200px;overflow-y:auto"></div></div>
+<button onclick="removeAsset(${a.id})" class="btn-danger text-xl leading-none px-2">&times;</button></div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+<div><label class="text-xs mb-1 block" style="color:var(--muted)">Avg Buy Price</label><div class="relative"><span class="absolute left-3 top-2.5 text-sm" style="color:var(--muted)">$</span><input type="number" value="${a.buyPrice}" step="0.01" onchange="updateAsset(${a.id},'buyPrice',this.value)" class="input pl-7"/></div></div>
+<div><label class="text-xs mb-1 block" style="color:var(--muted)"># of Coins</label><input type="number" value="${a.numCoins}" step="0.01" onchange="updateAsset(${a.id},'numCoins',this.value)" class="input"/></div>
+<div><label class="text-xs mb-1 block" style="color:var(--muted)">Current Price <button type="button" onclick="refreshPrice(${a.id})" class="text-sky-400 text-[10px] ml-1">↻ live</button></label><div class="relative"><span class="absolute left-3 top-2.5 text-sm" style="color:var(--muted)">$</span><input type="number" value="${a.currentPrice}" step="0.01" onchange="updateAsset(${a.id},'currentPrice',this.value)" class="input pl-7"/></div></div>
+<div><label class="text-xs mb-1 block" style="color:var(--muted)">Risk Style</label><select onchange="updateAsset(${a.id},'risk',this.value)" class="input"><option value="conservative" ${a.risk==="conservative"?"selected":""}>Conservative</option><option value="balanced" ${a.risk==="balanced"?"selected":""}>Balanced</option><option value="aggressive" ${a.risk==="aggressive"?"selected":""}>Aggressive</option></select></div></div>
+<div class="text-xs mb-3 flex flex-wrap gap-3" style="color:var(--muted)"><span>Value: <strong style="color:var(--text)">$${cv.toLocaleString(undefined,{maximumFractionDigits:0})}</strong></span><span>P&L: <strong style="color:${pnl>=0?"#4ade80":"#f87171"}">${pnl>=0?"+":""}$${pnl.toLocaleString(undefined,{maximumFractionDigits:0})} (${pp.toFixed(1)}%)</strong></span></div>
+${a.live?`<div class="mb-4 p-3 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs" style="background:var(--input);border:1px solid var(--border)">
+<div><div style="color:var(--muted)">24h</div><div class="font-semibold" style="color:${(a.live.change24h||0)>=0?"#4ade80":"#f87171"}">${fmtPct(a.live.change24h)}</div></div>
+<div><div style="color:var(--muted)">7d</div><div class="font-semibold" style="color:${(a.live.change7d||0)>=0?"#4ade80":"#f87171"}">${fmtPct(a.live.change7d)}</div></div>
+<div><div style="color:var(--muted)">Market Cap</div><div class="font-semibold">${fmtMoney(a.live.marketCap)}</div></div>
+<div><div style="color:var(--muted)">24h Vol</div><div class="font-semibold">${fmtMoney(a.live.volume24h)}</div></div>
+${a.live.ath!=null?`<div class="col-span-2 sm:col-span-4 flex flex-wrap gap-3 pt-1" style="border-top:1px solid var(--border)"><span>ATH: <strong>${fmtMoney(a.live.ath)}</strong> <span style="color:${(a.live.athChange||0)>=0?"#4ade80":"#f87171"}">(${fmtPct(a.live.athChange)})</span></span><span style="color:var(--muted)">Updated ${a.live.updated||""}</span></div>`:""}</div>`:""}
+<details class="border-t pt-3" style="border-color:var(--border)"><summary class="text-sm font-medium cursor-pointer" style="color:var(--muted)">Edit exit tiers (optional)</summary>
+<div class="mt-3 space-y-2">${tiers.map((t,i)=>`<div class="flex flex-wrap items-center gap-2 text-sm"><span class="w-14" style="color:var(--muted)">Tier ${i+1}</span><input type="number" value="${t.percent}" min="0" max="100" onchange="updateTier(${a.id},${i},'percent',this.value)" class="input w-16 text-center"/><span style="color:var(--muted)">% @</span><input type="number" value="${t.multiplier}" min="0.1" step="0.1" onchange="updateTier(${a.id},${i},'multiplier',this.value)" class="input w-16 text-center"/><span style="color:var(--muted)">× buy</span></div>`).join("")}
+<div class="flex flex-wrap items-center gap-2 text-sm"><span class="w-14" style="color:var(--muted)">Hold</span><input type="number" value="${hold}" min="0" max="100" onchange="updateTier(${a.id},0,'hold',this.value)" class="input w-16 text-center"/><span style="color:var(--muted)">% moonshot</span></div></div></details>
+<div class="mt-3 flex flex-wrap items-center gap-3"><label class="flex items-center gap-2 cursor-pointer text-sm"><input type="checkbox" ${a.includeTax?"checked":""} onchange="updateAsset(${a.id},'includeTax',this.checked)" class="w-4 h-4 accent-sky-500"/>Tax estimate</label>
+${a.includeTax?`<div class="flex items-center gap-1.5"><input type="number" value="${a.taxRate}" min="0" max="50" onchange="updateAsset(${a.id},'taxRate',this.value)" class="input w-14 text-center text-sm"/><span class="text-xs" style="color:var(--muted)">%</span></div>`:""}</div></div>`}).join("")}
+function toggleDCA(){const on=document.getElementById("enableDCA").checked;document.getElementById("dcaSettings").classList.toggle("hidden",!on);if(on)renderDcaSplit()}
+function renderDcaSplit(){const list=document.getElementById("dcaSplitList");if(!assets.length){list.innerHTML='<p class="text-sm" style="color:var(--muted)">Add coins in step 1 first.</p>';return}if(!assets.some(a=>a.dcaPct>0)){const eq=Math.floor(100/assets.length);assets.forEach((a,i)=>{a.dcaPct=i===assets.length-1?100-eq*(assets.length-1):eq})}
+list.innerHTML=assets.map(a=>`<div class="flex items-center gap-3 p-3 rounded-xl" style="background:var(--input);border:1px solid var(--border)"><div class="flex-1 font-medium text-sm truncate">${a.name||"Unnamed"}</div><div class="flex items-center gap-2"><input type="number" value="${a.dcaPct||0}" min="0" max="100" onchange="updateAsset(${a.id},'dcaPct',this.value)" class="input w-20 text-center"/><span class="text-xs" style="color:var(--muted)">%</span></div></div>`).join("");updateDcaSplitTotal()}
+function equalSplitDCA(){if(!assets.length)return;const eq=Math.floor(100/assets.length);assets.forEach((a,i)=>{a.dcaPct=i===assets.length-1?100-eq*(assets.length-1):eq});renderDcaSplit();showToast("Split equally")}
+function updateDcaSplitTotal(){const t=assets.reduce((s,a)=>s+(a.dcaPct||0),0);const el=document.getElementById("dcaSplitTotal");if(!el)return;el.textContent="Total: "+t+"%"+(Math.abs(t-100)>0.5?" (should be ~100%)":" ✓");el.style.color=Math.abs(t-100)>0.5?"#f87171":"#4ade80"}
+function getDCAProjection(){if(!document.getElementById("enableDCA").checked)return null;const amount=parseFloat(document.getElementById("dcaAmount").value)||0,freq=document.getElementById("dcaFrequency").value,months=parseInt(document.getElementById("dcaMonths").value)||12,periods=freq==="weekly"?months*4.33:months;return{amount,freq,months,totalContributed:amount*periods,periods}}
+function generatePlan(){if(!assets.length){showToast("Add at least one coin");goStep("assets");return}document.getElementById("planEmpty").classList.add("hidden");document.getElementById("resultsSection").classList.remove("hidden");
+const dca=getDCAProjection();
+const cashGoal=parseFloat(document.getElementById("cashGoal")?.value)||0;
+let tCost=0,tSec=0,tTax=0,tSold=0,tCoins=0,wSum=0;
+const plans=assets.map(a=>{
+  const{tiers,hold}=getTiers(a);
+  let extraC=0,extraCost=0;
+  if(dca){const pct=(a.dcaPct||0)/100;extraCost=dca.totalContributed*pct;extraC=a.currentPrice>0?extraCost/a.currentPrice:0}
+  const effC=a.numCoins+extraC;
+  const effCost=a.buyPrice*a.numCoins+extraCost;
+  let steps=[],sold=0,sec=0,tax=0,w=0;
+  tiers.forEach((t,i)=>{
+    const sp=a.buyPrice*t.multiplier;
+    const cts=(t.percent/100)*effC;
+    const val=cts*sp;
+    let st=0;
+    if(a.includeTax) st=cts*Math.max(0,sp-a.buyPrice)*(a.taxRate/100);
+    sold+=cts;sec+=val;tax+=st;w+=cts*sp;
+    steps.push({step:i+1,percent:t.percent,multiplier:t.multiplier,sellPrice:sp,coinsToSell:cts,value:val,tax:st});
+  });
+  const holdC=(hold/100)*effC;
+  const lastM=tiers.length?tiers[tiers.length-1].multiplier:1;
+  const rem=holdC*(a.buyPrice*lastM);
+  tCost+=effCost;tSec+=sec;tTax+=tax;tSold+=sold;tCoins+=effC;wSum+=w;
+  return{asset:a,steps,holdPercent:hold,holdCoins:holdC,remainingValue:rem,extraCoins:extraC,extraCost};
+});
+const avg=tSold>0?wSum/tSold:0,pct=tCoins>0?(tSold/tCoins)*100:0;
+document.getElementById("portfolioSummary").innerHTML=`<div class="card p-4"><div class="text-xs" style="color:var(--muted)">COST BASIS</div><div class="text-xl font-bold font-display mt-1">$${tCost.toLocaleString(undefined,{maximumFractionDigits:0})}</div></div>
+<div class="card p-4"><div class="text-xs" style="color:var(--muted)">VALUE SECURED</div><div class="text-xl font-bold font-display mt-1 text-emerald-400">$${tSec.toLocaleString(undefined,{maximumFractionDigits:0})}</div><div class="text-xs text-emerald-400/80">${pct.toFixed(0)}% of position</div></div>
+<div class="card p-4"><div class="text-xs" style="color:var(--muted)">AVG SELL PRICE</div><div class="text-xl font-bold font-display mt-1">$${avg.toFixed(2)}</div></div>
+<div class="card p-4"><div class="text-xs" style="color:var(--muted)">EST. TAXES</div><div class="text-xl font-bold font-display mt-1 text-orange-400">$${tTax.toLocaleString(undefined,{maximumFractionDigits:0})}</div><div class="text-xs text-orange-300">Net $${(tSec-tTax).toLocaleString(undefined,{maximumFractionDigits:0})}</div></div>
+${dca?`<div class="card p-4 col-span-2"><div class="text-xs" style="color:var(--muted)">DCA (${dca.months} mo)</div><div class="text-lg font-bold font-display mt-1">+$${dca.totalContributed.toLocaleString()} projected</div><div class="text-xs mt-1" style="color:var(--muted)">Blended into plan using today's prices as an estimate</div></div>`:""}
+${cashGoal>0?`<div class="card p-4 col-span-2"><div class="text-xs" style="color:var(--muted)">CASH GOAL</div><div class="text-lg font-bold font-display mt-1">$${cashGoal.toLocaleString()} ${tSec>=cashGoal?'<span class="text-emerald-400 text-sm">✓ plan meets goal</span>':'<span class="text-amber-400 text-sm">plan secures ~$'+Math.round(tSec).toLocaleString()+'</span>'}</div><div class="text-xs mt-1" style="color:var(--muted)">${tSec>=cashGoal?'Your planned sells cover this target.':'Goal is higher than planned sells — consider a more aggressive risk style or lower hold %.'}</div></div>`:""}`;
+document.getElementById("assetPlans").innerHTML=plans.map(p=>`<div class="card p-5"><div class="flex items-center justify-between mb-4"><h3 class="text-lg font-semibold">${p.asset.name||"Unnamed"}</h3><span class="text-xs px-2.5 py-1 rounded-full" style="background:var(--input);color:var(--muted)">${riskProfiles[p.asset.risk].name}</span></div>
+${p.extraCoins>0?`<p class="text-xs text-sky-400 mb-3">Includes ~${p.extraCoins.toFixed(1)} estimated coins from DCA ($${p.extraCost.toFixed(0)} at today's price)</p>`:""}
+<div class="space-y-2.5 mb-4">${p.steps.map(s=>`<div class="flex items-center gap-3 rounded-xl p-3" style="background:var(--input)"><div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold" style="background:var(--border)">${s.step}</div><div class="flex-1"><div class="font-medium text-sm">Sell ${s.percent}% (~${s.coinsToSell.toFixed(1)} coins)</div><div class="text-xs" style="color:var(--muted)">@ $${s.sellPrice.toFixed(2)} (${s.multiplier}×)</div></div><div class="text-right"><div class="font-mono font-semibold text-sm">$${s.value.toFixed(0)}</div>${s.tax>0?`<div class="text-xs text-orange-400">tax $${s.tax.toFixed(0)}</div>`:""}</div></div>`).join("")}</div>
+<div class="flex items-center gap-3 rounded-xl p-3 mb-4" style="background:color-mix(in srgb,#f59e0b 10%,transparent);border:1px solid color-mix(in srgb,#f59e0b 20%,transparent)"><i class="fa-solid fa-rocket text-amber-400"></i><div><div class="font-medium text-sm">Hold ${p.holdPercent}% for moonshot</div><div class="text-xs" style="color:var(--muted)">~${p.holdCoins.toFixed(1)} coins · est. $${p.remainingValue.toFixed(0)}</div></div></div>
+<div class="rounded-xl p-4" style="background:var(--input);border:1px solid var(--border)">
+  <div class="text-sm font-semibold mb-2 flex items-center gap-2"><i class="fa-solid fa-bullseye text-sky-400"></i> Watch these levels</div>
+  <ul class="space-y-2 text-sm">
+    ${p.steps.map(s => `<li style="color:var(--text)">When <strong>${p.asset.name||"this coin"}</strong> hits <strong class="text-sky-400">$${s.sellPrice.toFixed(2)}</strong> → sell <strong>${s.percent}%</strong> (~${s.coinsToSell.toFixed(1)} coins)</li>`).join("")}
+    <li style="color:var(--muted)">Keep ~${p.holdCoins.toFixed(1)} coins (${p.holdPercent}%) for longer-term upside</li>
+  </ul>
+</div>
+</div>`).join("");
+updateDashboard();showToast("Exit plan ready");
+document.getElementById("downloadBtn").classList.remove("hidden");
+document.getElementById("copyBtn").classList.remove("hidden");
+window._lastPlans = plans;
+window._lastPlanMeta = { totalCostBasis: tCost, totalSecured: tSec, totalTax: tTax, avgSell: avg, pctSecured: pct, dca: dca, cashGoal: cashGoal };
+window._lastPlanText = buildPlanText();
+}
+function buildPlanText(){
+  const lines=["CRYPTO EXIT PLAN","Generated: "+new Date().toLocaleString(),"","=== COINS ==="];
+  assets.forEach(a=>{
+    lines.push(a.name||"Unnamed");
+    lines.push("  Buy: $"+a.buyPrice+" | Coins: "+a.numCoins+" | Current: $"+a.currentPrice+" | Risk: "+a.risk);
+    if(a.dcaPct) lines.push("  DCA split: "+a.dcaPct+"%");
+    lines.push("");
+  });
+  const dca=getDCAProjection();
+  if(dca){lines.push("=== DCA ===");lines.push("$"+dca.amount+" "+dca.freq+" for "+dca.months+" months (total ~$"+dca.totalContributed.toFixed(0)+")");lines.push("")}
+  lines.push("=== EXIT PLAN ===");
+  const plansEl=document.getElementById("assetPlans");
+  if(plansEl) lines.push(plansEl.innerText.replace(/\n{3,}/g,"\n\n"));
+  const sumEl=document.getElementById("portfolioSummary");
+  if(sumEl){lines.push("");lines.push("=== SUMMARY ===");lines.push(sumEl.innerText)}
+  lines.push("");lines.push("Educational only. Not financial advice.");
+  return lines.join("\n");
+}
+function downloadPlan(){
+  if(!window._lastPlans || !window._lastPlans.length){ showToast("Generate a plan first"); return; }
+  if(typeof window.jspdf === "undefined" && typeof window.jsPDF === "undefined"){
+    // fallback to text if library failed to load
+    downloadPlanText();
+    return;
+  }
+  try {
+    const { jsPDF } = window.jspdf || window;
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 48;
+    const maxW = pageW - margin * 2;
+    let y = 52;
+
+    const ensureSpace = (need) => {
+      if (y + need > doc.internal.pageSize.getHeight() - 48) {
+        doc.addPage();
+        y = 52;
+      }
+    };
+
+    // Header
+    doc.setFillColor(14, 165, 233);
+    doc.rect(0, 0, pageW, 8, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(20);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Crypto Exit Plan", margin, y);
+    y += 22;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text("Generated " + new Date().toLocaleString(), margin, y);
+    y += 18;
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y, pageW - margin, y);
+    y += 24;
+
+    // Summary box
+    const meta = window._lastPlanMeta || {};
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Portfolio Summary", margin, y);
+    y += 16;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(51, 65, 85);
+    const summaryLines = [
+      "Cost basis: $" + (meta.totalCostBasis || 0).toLocaleString(undefined, {maximumFractionDigits: 0}),
+      "Value secured (planned sells): $" + (meta.totalSecured || 0).toLocaleString(undefined, {maximumFractionDigits: 0}) + "  (" + (meta.pctSecured || 0).toFixed(0) + "% of position)",
+      "Average sell price: $" + (meta.avgSell || 0).toFixed(2),
+      "Estimated taxes: $" + (meta.totalTax || 0).toLocaleString(undefined, {maximumFractionDigits: 0}) + "   Net after tax: $" + ((meta.totalSecured || 0) - (meta.totalTax || 0)).toLocaleString(undefined, {maximumFractionDigits: 0})
+    ];
+    if (meta.dca) {
+      summaryLines.push("DCA projection: $" + meta.dca.amount + " " + meta.dca.freq + " for " + meta.dca.months + " months (~$" + meta.dca.totalContributed.toFixed(0) + ") — estimate only, assumes today's prices");
+    }
+    if (meta.cashGoal > 0) {
+      summaryLines.push("Cash goal: $" + meta.cashGoal.toLocaleString() + (meta.totalSecured >= meta.cashGoal ? "  (met by plan)" : "  (plan secures ~$" + Math.round(meta.totalSecured).toLocaleString() + ")"));
+    }
+    summaryLines.forEach(line => {
+      ensureSpace(14);
+      doc.text(line, margin, y);
+      y += 14;
+    });
+    y += 12;
+
+    // Per-coin plans
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    ensureSpace(20);
+    doc.text("Exit Plans by Coin", margin, y);
+    y += 18;
+
+    window._lastPlans.forEach((p, idx) => {
+      ensureSpace(80);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.setTextColor(14, 165, 233);
+      doc.text((idx + 1) + ". " + (p.asset.name || "Unnamed"), margin, y);
+      y += 14;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text("Risk: " + (riskProfiles[p.asset.risk]?.name || p.asset.risk) + "   |   Buy: $" + p.asset.buyPrice + "   |   Coins: " + p.asset.numCoins + "   |   Current: $" + p.asset.currentPrice, margin, y);
+      y += 12;
+            if (p.extraCoins > 0) {
+        doc.setTextColor(14, 165, 233);
+        doc.text("Includes ~" + p.extraCoins.toFixed(1) + " estimated coins from DCA ($" + p.extraCost.toFixed(0) + ")", margin, y);
+        y += 12;
+      }
+      doc.setTextColor(51, 65, 85);
+      p.steps.forEach(s => {
+        ensureSpace(14);
+        const line = "  Step " + s.step + ": Sell " + s.percent + "% (~" + s.coinsToSell.toFixed(1) + " coins) @ $" + s.sellPrice.toFixed(2) + " (" + s.multiplier + "x)  →  $" + s.value.toFixed(0) + (s.tax > 0 ? "  | tax ~$" + s.tax.toFixed(0) : "");
+        const wrapped = doc.splitTextToSize(line, maxW);
+        doc.text(wrapped, margin, y);
+        y += wrapped.length * 12;
+      });
+      ensureSpace(14);
+      doc.setTextColor(180, 120, 20);
+      doc.text("  Hold " + p.holdPercent + "% for moonshot  (~" + p.holdCoins.toFixed(1) + " coins, est. $" + p.remainingValue.toFixed(0) + ")", margin, y);
+      y += 14;
+      doc.setTextColor(14, 165, 233);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      ensureSpace(16);
+      doc.text("  Watch levels:", margin, y);
+      y += 12;
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(51, 65, 85);
+      p.steps.forEach(s => {
+        ensureSpace(12);
+        doc.text("  • When price hits $" + s.sellPrice.toFixed(2) + " → sell " + s.percent + "% (~" + s.coinsToSell.toFixed(1) + " coins)", margin, y);
+        y += 12;
+      });
+      y += 10;
+    });
+
+    // Disclaimer
+    y += 8;
+    ensureSpace(40);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y, pageW - margin, y);
+    y += 16;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    const disclaimer = "Educational tool only. This exit plan is illustrative and based on your inputs. Cryptocurrency is highly volatile. This is not financial, investment, or tax advice. Always do your own research.";
+    const discLines = doc.splitTextToSize(disclaimer, maxW);
+    doc.text(discLines, margin, y);
+
+    const filename = "crypto-exit-plan-" + new Date().toISOString().slice(0, 10) + ".pdf";
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+    // iOS Safari often blocks doc.save() — open PDF in a new tab so user can Share → Save to Files
+    if (isIOS) {
+      const blob = doc.output("blob");
+      const url = URL.createObjectURL(blob);
+      // Prefer new tab; user can tap Share → Save to Files / Books
+      const opened = window.open(url, "_blank");
+      if (!opened) {
+        // Popup blocked: fall back to same-tab navigation
+        window.location.href = url;
+      }
+      showToast("PDF opened — tap Share, then Save to Files");
+      // Revoke later so the tab can still load
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } else {
+      try {
+        doc.save(filename);
+        showToast("PDF downloaded");
+      } catch (e2) {
+        // Secondary fallback: open blob in new tab
+        const blob = doc.output("blob");
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.target = "_blank";
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+        showToast("PDF ready — check Downloads or the new tab");
+      }
+    }
+  } catch (e) {
+    console.error(e);
+    showToast("PDF failed — trying text instead");
+    downloadPlanText();
+  }
+}
+function downloadPlanText(){
+  if(!window._lastPlanText){showToast("Generate a plan first");return}
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const blob=new Blob([window._lastPlanText],{type:"text/plain;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  if (isIOS) {
+    const opened = window.open(url, "_blank");
+    if (!opened) window.location.href = url;
+    showToast("Opened — tap Share, then Save to Files");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } else {
+    try {
+      const a=document.createElement("a");
+      a.href=url;
+      a.download="crypto-exit-plan-"+new Date().toISOString().slice(0,10)+".txt";
+      a.style.display="none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+      showToast("Text plan downloaded");
+    } catch(e) {
+      const w=window.open(url, "_blank");
+      if(w) showToast("Opened plan — use Share/Save");
+      else showToast("Blocked — try Copy instead");
+    }
+  }
+}
+function copyPlan(){
+  if(!window._lastPlanText){showToast("Generate a plan first");return}
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(window._lastPlanText).then(()=>showToast("Copied to clipboard")).catch(()=>fallbackCopy());
+  } else fallbackCopy();
+}
+function fallbackCopy(){
+  const ta=document.createElement("textarea");
+  ta.value=window._lastPlanText;
+  ta.style.position="fixed";ta.style.left="-9999px";
+  document.body.appendChild(ta);ta.select();
+  try{ document.execCommand("copy"); showToast("Copied to clipboard"); }
+  catch(e){ showToast("Copy failed — try Download"); }
+  document.body.removeChild(ta);
+}
+function renderRebalanceInputs(){const list=document.getElementById("rebalanceList");if(!assets.length){list.innerHTML='<p class="text-sm" style="color:var(--muted)">Add coins first.</p>';return}const tv=assets.reduce((s,a)=>s+a.numCoins*a.currentPrice,0);list.innerHTML=assets.map(a=>{const v=a.numCoins*a.currentPrice,c=tv>0?(v/tv*100):0;return`<div class="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-xl" style="background:var(--input);border:1px solid var(--border)"><div class="flex-1 font-medium">${a.name||"Unnamed"}</div><div class="text-sm" style="color:var(--muted)">Current: ${c.toFixed(1)}%</div><div class="flex items-center gap-2"><label class="text-xs" style="color:var(--muted)">Target %</label><input type="number" value="${a.targetAlloc||Math.round(100/assets.length)}" min="0" max="100" onchange="updateAsset(${a.id},'targetAlloc',this.value)" class="input w-20 text-center"/></div></div>`}).join("")}
+function calculateRebalance(){const tv=assets.reduce((s,a)=>s+a.numCoins*a.currentPrice,0);if(tv<=0){showToast("Add coins with prices");return}const r=document.getElementById("rebalanceResults");r.classList.remove("hidden");r.innerHTML=assets.map(a=>{const v=a.numCoins*a.currentPrice,c=(v/tv)*100,t=a.targetAlloc||0,tv2=tv*(t/100),d=tv2-v,cd=a.currentPrice>0?d/a.currentPrice:0;const act=Math.abs(d)<1?"On target":d>0?`Buy ~${Math.abs(cd).toFixed(2)} ($${Math.abs(d).toFixed(0)})`:`Sell ~${Math.abs(cd).toFixed(2)} ($${Math.abs(d).toFixed(0)})`;const col=Math.abs(d)<1?"#4ade80":d>0?"#0ea5e9":"#f87171";return`<div class="flex items-center justify-between p-4 rounded-xl" style="background:var(--input);border:1px solid var(--border)"><div><div class="font-medium">${a.name||"Unnamed"}</div><div class="text-xs" style="color:var(--muted)">${c.toFixed(1)}% → ${t}%</div></div><div class="font-medium" style="color:${col}">${act}</div></div>`}).join("");showToast("Rebalance calculated")}
+function scanTaxLoss(){const r=document.getElementById("taxLossResults");if(!assets.length){r.innerHTML='<p class="text-sm" style="color:var(--muted)">Add coins first.</p>';return}const losers=assets.filter(a=>a.currentPrice<a.buyPrice&&a.numCoins>0);if(!losers.length){r.innerHTML='<div class="p-4 rounded-xl text-center" style="background:color-mix(in srgb,#4ade80 10%,transparent);border:1px solid color-mix(in srgb,#4ade80 25%,transparent)"><i class="fa-solid fa-check-circle text-emerald-400 text-2xl mb-2"></i><p class="font-medium">No positions at a loss</p></div>';return}
+r.innerHTML='<div class="text-sm font-medium mb-2">Positions at a loss:</div>'+losers.map(a=>{const loss=(a.buyPrice-a.currentPrice)*a.numCoins,pct=((a.buyPrice-a.currentPrice)/a.buyPrice)*100;return`<div class="p-4 rounded-xl flex justify-between" style="background:color-mix(in srgb,#f87171 8%,transparent);border:1px solid color-mix(in srgb,#f87171 20%,transparent)"><div><div class="font-medium">${a.name}</div><div class="text-xs" style="color:var(--muted)">Buy $${a.buyPrice} → $${a.currentPrice}</div></div><div class="text-right"><div class="font-semibold text-red-400">-$${loss.toFixed(0)}</div><div class="text-xs text-red-300">${pct.toFixed(1)}%</div></div></div>`}).join("")+'<div class="mt-4 p-4 rounded-xl text-sm" style="background:var(--input);border:1px solid var(--border)"><strong>Educational only.</strong> Check local tax rules. Not advice.</div>';showToast("Scan complete")}
+function resetAll(){assets=[];document.getElementById("enableDCA").checked=false;document.getElementById("dcaSettings").classList.add("hidden");document.getElementById("dcaAmount").value=50;document.getElementById("dcaFrequency").value="monthly";document.getElementById("dcaMonths").value=12;const cg=document.getElementById("cashGoal");if(cg)cg.value="";localStorage.removeItem("exitPlannerPortfolio");document.getElementById("resultsSection").classList.add("hidden");
+const db=document.getElementById("downloadBtn");const cb=document.getElementById("copyBtn");if(db)db.classList.add("hidden");if(cb)cb.classList.add("hidden");window._lastPlanText="";document.getElementById("planEmpty").classList.remove("hidden");document.getElementById("rebalanceResults").classList.add("hidden");document.getElementById("taxLossResults").innerHTML="";const id=Date.now();addAsset({id,name:"Solana (SOL)",buyPrice:120,numCoins:50,currentPrice:0,risk:"balanced",customTiers:null,includeTax:true,taxRate:15,targetAlloc:100,dcaPct:100,geckoId:"solana",live:null});goStep("assets");setTimeout(()=>refreshPrice(id),300);showToast("Ready")}
+initTheme();
+if(!loadPortfolio()){ resetAll(); } else { goStep("assets"); }
+
+</script>
+</body>
+</html>
